@@ -12,6 +12,8 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.example.fridgefoodsaver.data.FoodDatabase
 import com.example.fridgefoodsaver.data.FoodItem
+import com.example.fridgefoodsaver.data.FoodRepository
+import com.example.fridgefoodsaver.data.SessionOwnerManager
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -38,12 +40,21 @@ class DetailFoodActivity : AppCompatActivity() {
     private lateinit var tvExpiryAlertTitle: TextView
     private lateinit var tvExpiryAlertDesc: TextView
 
+    private val sessionOwnerManager by lazy {
+        SessionOwnerManager(applicationContext)
+    }
+
+    private val foodRepository by lazy {
+        val dao = FoodDatabase.getDatabase(applicationContext).foodDao()
+        FoodRepository(dao, sessionOwnerManager)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_detail_food)
 
-        val btnBackCard = findViewById<MaterialCardView>(R.id.btnBackCard)
-        val tvBack = findViewById<TextView>(R.id.tvBack)
+        val btnBackCard = findViewById<View?>(R.id.btnBackCard)
+        val tvBack = findViewById<View?>(R.id.tvBack)
         tvFoodEmoji = findViewById(R.id.tvFoodEmoji)
         tvFoodName = findViewById(R.id.tvFoodName)
         tvFoodStatus = findViewById(R.id.tvFoodStatus)
@@ -64,8 +75,8 @@ class DetailFoodActivity : AppCompatActivity() {
             if (id != -1) id else intent.getIntExtra("FOOD_ID", -1)
         }
 
-        btnBackCard.setOnClickListener { finish() }
-        tvBack.setOnClickListener { finish() }
+        btnBackCard?.setOnClickListener { finish() }
+        tvBack?.setOnClickListener { finish() }
 
         btnEditFood.setOnClickListener {
             val food = currentFood
@@ -80,6 +91,7 @@ class DetailFoodActivity : AppCompatActivity() {
 
             val editIntent = Intent(this, EditFoodActivity::class.java).apply {
                 putExtra("food_id", food.id)
+                putExtra("FOOD_ID", food.id)
                 putExtra("food_name", food.name)
                 putExtra("food_category", food.category)
                 putExtra("food_quantity", food.quantity)
@@ -109,7 +121,7 @@ class DetailFoodActivity : AppCompatActivity() {
                     d.dismiss()
                 }
                 .setPositiveButton(getString(R.string.detail_dialog_btn_delete)) { _, _ ->
-                    deleteFood(food.id)
+                    deleteFood(food)
                 }
                 .create()
 
@@ -153,9 +165,7 @@ class DetailFoodActivity : AppCompatActivity() {
     private fun loadFoodDetail() {
         lifecycleScope.launch {
             val food = withContext(Dispatchers.IO) {
-                FoodDatabase.getDatabase(applicationContext)
-                    .foodDao()
-                    .getFoodById(foodId)
+                foodRepository.getFoodDetail(foodId)
             }
 
             if (food == null) {
@@ -173,14 +183,11 @@ class DetailFoodActivity : AppCompatActivity() {
         }
     }
 
-    private fun deleteFood(id: Int) {
+    private fun deleteFood(food: FoodItem) {
         lifecycleScope.launch {
             try {
-                val database = withContext(Dispatchers.IO) {
-                    FoodDatabase.getDatabase(applicationContext)
-                }
                 withContext(Dispatchers.IO) {
-                    database.foodDao().deleteFoodById(id)
+                    foodRepository.deleteFood(food)
                 }
                 Toast.makeText(
                     this@DetailFoodActivity,

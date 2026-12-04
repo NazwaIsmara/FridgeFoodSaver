@@ -2,16 +2,18 @@ package com.example.fridgefoodsaver
 
 import android.app.DatePickerDialog
 import android.os.Bundle
+import android.view.View
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.Spinner
-import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.example.fridgefoodsaver.data.FoodDatabase
 import com.example.fridgefoodsaver.data.FoodItem
+import com.example.fridgefoodsaver.data.FoodRepository
+import com.example.fridgefoodsaver.data.SessionOwnerManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -22,6 +24,7 @@ import java.util.Locale
 class EditFoodActivity : AppCompatActivity() {
 
     private var foodId: Int = -1
+    private var loadedOwnerKey: String = ""
 
     private lateinit var etFoodName: EditText
     private lateinit var spCategory: Spinner
@@ -29,6 +32,15 @@ class EditFoodActivity : AppCompatActivity() {
     private lateinit var spUnit: Spinner
     private lateinit var etExpiryDate: EditText
     private lateinit var etNotes: EditText
+
+    private val sessionOwnerManager by lazy {
+        SessionOwnerManager(applicationContext)
+    }
+
+    private val foodRepository by lazy {
+        val dao = FoodDatabase.getDatabase(applicationContext).foodDao()
+        FoodRepository(dao, sessionOwnerManager)
+    }
 
     private val categories = listOf(
         "Sayuran",
@@ -57,7 +69,8 @@ class EditFoodActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_edit_food)
 
-        val tvBack = findViewById<TextView>(R.id.tvBack)
+        val tvBack = findViewById<View?>(R.id.tvBack)
+        val btnBackCard = findViewById<View?>(R.id.btnBackCard)
 
         etFoodName = findViewById(R.id.etEditFoodName)
         spCategory = findViewById(R.id.spEditCategory)
@@ -68,13 +81,14 @@ class EditFoodActivity : AppCompatActivity() {
 
         val btnUpdateFood = findViewById<Button>(R.id.btnUpdateFood)
 
-        foodId = intent.getIntExtra("food_id", -1)
+        foodId = intent.getIntExtra("food_id", -1).let { id ->
+            if (id != -1) id else intent.getIntExtra("FOOD_ID", -1)
+        }
 
         setupSpinner()
 
-        tvBack.setOnClickListener {
-            finish()
-        }
+        tvBack?.setOnClickListener { finish() }
+        btnBackCard?.setOnClickListener { finish() }
 
         etExpiryDate.setOnClickListener {
             showDatePicker()
@@ -124,9 +138,7 @@ class EditFoodActivity : AppCompatActivity() {
     private fun loadFoodData() {
         lifecycleScope.launch {
             val food = withContext(Dispatchers.IO) {
-                FoodDatabase.getDatabase(applicationContext)
-                    .foodDao()
-                    .getFoodById(foodId)
+                foodRepository.getFoodDetail(foodId)
             }
 
             if (food == null) {
@@ -137,6 +149,10 @@ class EditFoodActivity : AppCompatActivity() {
                 ).show()
                 finish()
                 return@launch
+            }
+
+            loadedOwnerKey = food.ownerKey.ifBlank {
+                sessionOwnerManager.getCurrentOwnerKey()
             }
 
             etFoodName.setText(food.name)
@@ -197,9 +213,9 @@ class EditFoodActivity : AppCompatActivity() {
 
     private fun updateFood() {
         val name = etFoodName.text.toString().trim()
-        val category = spCategory.selectedItem.toString()
+        val category = spCategory.selectedItem?.toString().orEmpty()
         val quantityValue = etQuantity.text.toString().trim()
-        val unit = spUnit.selectedItem.toString()
+        val unit = spUnit.selectedItem?.toString().orEmpty()
         val expiryDate = etExpiryDate.text.toString().trim()
         val notes = etNotes.text.toString().trim()
 
@@ -237,29 +253,40 @@ class EditFoodActivity : AppCompatActivity() {
             return
         }
 
+        val ownerKey = loadedOwnerKey.ifBlank {
+            sessionOwnerManager.getCurrentOwnerKey()
+        }
+
         val updatedFood = FoodItem(
             id = foodId,
+            ownerKey = ownerKey,
             name = name,
             category = category,
-            quantity = "$quantityValue $unit",
+            quantity = "$quantityValue $unit".trim(),
             expiryDate = expiryDate,
             notes = notes
         )
 
         lifecycleScope.launch {
-            withContext(Dispatchers.IO) {
-                FoodDatabase.getDatabase(applicationContext)
-                    .foodDao()
-                    .updateFood(updatedFood)
+            try {
+                withContext(Dispatchers.IO) {
+                    foodRepository.updateFood(updatedFood)
+                }
+
+                Toast.makeText(
+                    this@EditFoodActivity,
+                    "Data berhasil diperbarui",
+                    Toast.LENGTH_SHORT
+                ).show()
+
+                finish()
+            } catch (e: Exception) {
+                Toast.makeText(
+                    this@EditFoodActivity,
+                    "Gagal memperbarui: ${e.message}",
+                    Toast.LENGTH_LONG
+                ).show()
             }
-
-            Toast.makeText(
-                this@EditFoodActivity,
-                "Data berhasil diperbarui",
-                Toast.LENGTH_SHORT
-            ).show()
-
-            finish()
         }
     }
 }
