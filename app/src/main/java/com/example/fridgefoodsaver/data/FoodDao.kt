@@ -10,6 +10,9 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface FoodDao {
 
+    @Query("SELECT * FROM food_items WHERE ownerKey = :ownerKey ORDER BY id DESC")
+    fun getFoodByOwner(ownerKey: String): Flow<List<FoodItem>>
+
     @Query("SELECT * FROM food_items ORDER BY id DESC")
     fun getAllFood(): Flow<List<FoodItem>>
 

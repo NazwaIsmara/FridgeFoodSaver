@@ -9,6 +9,8 @@ data class FoodItem(
     @PrimaryKey(autoGenerate = true)
     val id: Int = 0,
 
+    val ownerKey: String = "",
+
     val name: String,
 
     val category: String,

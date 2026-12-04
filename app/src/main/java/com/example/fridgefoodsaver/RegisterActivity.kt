@@ -8,13 +8,15 @@ import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import com.example.fridgefoodsaver.data.SessionOwnerManager
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.UserProfileChangeRequest
 import com.google.firebase.auth.FirebaseAuthException
+import com.google.firebase.auth.UserProfileChangeRequest
 
 class RegisterActivity : AppCompatActivity() {
 
     private lateinit var auth: FirebaseAuth
+    private lateinit var sessionOwnerManager: SessionOwnerManager
 
     private lateinit var etName: EditText
     private lateinit var etEmail: EditText
@@ -29,6 +31,7 @@ class RegisterActivity : AppCompatActivity() {
         setContentView(R.layout.activity_register)
 
         auth = FirebaseAuth.getInstance()
+        sessionOwnerManager = SessionOwnerManager(this)
 
         etName = findViewById(R.id.etName)
         etEmail = findViewById(R.id.etRegisterEmail)
@@ -48,7 +51,6 @@ class RegisterActivity : AppCompatActivity() {
     }
 
     private fun registerUser() {
-
         val name = etName.text.toString().trim()
         val email = etEmail.text.toString().trim()
         val password = etPassword.text.toString()
@@ -104,14 +106,11 @@ class RegisterActivity : AppCompatActivity() {
         email: String,
         password: String
     ) {
-
         setLoading(true)
 
         auth.createUserWithEmailAndPassword(email, password)
             .addOnCompleteListener(this) { task ->
-
                 if (task.isSuccessful) {
-
                     val user = auth.currentUser
 
                     if (user == null) {
@@ -124,6 +123,9 @@ class RegisterActivity : AppCompatActivity() {
                         return@addOnCompleteListener
                     }
 
+                    val ownerKey = user.uid.ifBlank { user.email ?: email }
+                    sessionOwnerManager.setCurrentOwnerKey(ownerKey)
+
                     val profileUpdates =
                         UserProfileChangeRequest.Builder()
                             .setDisplayName(name)
@@ -131,19 +133,15 @@ class RegisterActivity : AppCompatActivity() {
 
                     user.updateProfile(profileUpdates)
                         .addOnCompleteListener(this) { profileTask ->
-
                             setLoading(false)
 
                             if (profileTask.isSuccessful) {
-
                                 Toast.makeText(
                                     this,
                                     "Registrasi berhasil!",
                                     Toast.LENGTH_SHORT
                                 ).show()
-
                             } else {
-
                                 Toast.makeText(
                                     this,
                                     "Akun dibuat, tetapi nama profil belum tersimpan.",
@@ -153,9 +151,7 @@ class RegisterActivity : AppCompatActivity() {
 
                             openDashboard()
                         }
-
                 } else {
-
                     setLoading(false)
 
                     Toast.makeText(
@@ -168,7 +164,6 @@ class RegisterActivity : AppCompatActivity() {
     }
 
     private fun setLoading(isLoading: Boolean) {
-
         btnRegister.isEnabled = !isLoading
         tvLogin.isEnabled = !isLoading
 
@@ -180,9 +175,7 @@ class RegisterActivity : AppCompatActivity() {
     }
 
     private fun openDashboard() {
-
         val intent = Intent(this, DashboardActivity::class.java)
-
         intent.flags =
             Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_CLEAR_TASK
@@ -192,11 +185,9 @@ class RegisterActivity : AppCompatActivity() {
     }
 
     private fun getFirebaseErrorMessage(exception: Exception?): String {
-
         val code = (exception as? FirebaseAuthException)?.errorCode
 
         return when (code) {
-
             "ERROR_EMAIL_ALREADY_IN_USE" ->
                 "Email sudah terdaftar. Silakan login."
 

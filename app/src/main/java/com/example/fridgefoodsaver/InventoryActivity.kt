@@ -8,22 +8,25 @@ import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
-import android.view.View
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.example.fridgefoodsaver.data.FoodDatabase
 import com.example.fridgefoodsaver.data.FoodItem
+import com.example.fridgefoodsaver.data.FoodRepository
+import com.example.fridgefoodsaver.data.SessionOwnerManager
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.card.MaterialCardView
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -43,6 +46,31 @@ class InventoryActivity : AppCompatActivity() {
     private var allFoods: List<FoodItem> = emptyList()
     private var selectedCategory: String = "Semua Kategori"
     private val chipViews = mutableListOf<Pair<String, TextView>>()
+    private var observeJob: Job? = null
+    private var lastObservedOwnerKey: String? = null
+
+    private val sessionOwnerManager by lazy {
+        SessionOwnerManager(applicationContext)
+    }
+
+    private val foodRepository by lazy {
+        val dao = FoodDatabase.getDatabase(applicationContext).foodDao()
+        FoodRepository(dao, sessionOwnerManager)
+    }
+
+    private val knownMainCategories = setOf(
+        "sayuran",
+        "buah-buahan",
+        "buah",
+        "daging",
+        "seafood",
+        "ikan",
+        "susu dan olahan",
+        "produk susu",
+        "olahan susu",
+        "telur",
+        "minuman"
+    )
 
     private data class CategoryChipItem(
         val chipLabel: String,
@@ -58,7 +86,8 @@ class InventoryActivity : AppCompatActivity() {
             CategoryChipItem(getString(R.string.inventory_chip_seafood), "Seafood"),
             CategoryChipItem(getString(R.string.inventory_chip_dairy), "Susu dan Olahan"),
             CategoryChipItem(getString(R.string.inventory_chip_egg), "Telur"),
-            CategoryChipItem(getString(R.string.inventory_chip_drink), "Minuman")
+            CategoryChipItem(getString(R.string.inventory_chip_drink), "Minuman"),
+            CategoryChipItem("Lainnya", "Lainnya")
         )
     }
 
@@ -72,12 +101,13 @@ class InventoryActivity : AppCompatActivity() {
         setupCategoryChips()
         setupSearch()
         applyInitialSearchQuery()
-        observeInventory()
+        observeInventory(forceRestart = true)
     }
 
     override fun onResume() {
         super.onResume()
         bottomNavigation.selectedItemId = R.id.nav_inventory
+        observeInventory(forceRestart = false)
     }
 
     private fun bindViews() {
@@ -226,14 +256,32 @@ class InventoryActivity : AppCompatActivity() {
         })
     }
 
-    private fun observeInventory() {
-        lifecycleScope.launch {
+    private fun observeInventory(forceRestart: Boolean) {
+        val activeOwnerKey = sessionOwnerManager.getCurrentOwnerKey()
+        if (!forceRestart && activeOwnerKey == lastObservedOwnerKey && observeJob?.isActive == true) {
+            return
+        }
+
+        lastObservedOwnerKey = activeOwnerKey
+        observeJob?.cancel()
+
+        if (activeOwnerKey.isBlank()) {
+            allFoods = emptyList()
+            applyFilters()
+            return
+        }
+
+        observeJob = lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                val database = withContext(Dispatchers.IO) {
-                    FoodDatabase.getDatabase(applicationContext)
+                val flow = withContext(Dispatchers.IO) {
+                    if (sessionOwnerManager.getCurrentOwnerKey().isNotBlank()) {
+                        foodRepository.observeFoodForCurrentUser()
+                    } else {
+                        flowOf(emptyList())
+                    }
                 }
 
-                database.foodDao().getAllFood().collect { foodList ->
+                flow.collect { foodList ->
                     allFoods = foodList
                     applyFilters()
                 }
@@ -251,8 +299,12 @@ class InventoryActivity : AppCompatActivity() {
                     food.name.lowercase(Locale.ROOT).contains(keyword) ||
                     food.category.lowercase(Locale.ROOT).contains(keyword)
 
-            val matchesCategory = selectedCategory == "Semua Kategori" ||
-                    food.category.equals(selectedCategory, ignoreCase = true)
+            val foodCatLower = food.category.trim().lowercase(Locale.ROOT)
+            val matchesCategory = when (selectedCategory) {
+                "Semua Kategori" -> true
+                "Lainnya" -> foodCatLower == "lainnya" || foodCatLower !in knownMainCategories
+                else -> food.category.equals(selectedCategory, ignoreCase = true)
+            }
 
             matchesKeyword && matchesCategory
         }
@@ -270,7 +322,7 @@ class InventoryActivity : AppCompatActivity() {
         inventoryContainer.removeAllViews()
 
         if (foodList.isEmpty()) {
-            tvEmptyInventory.visibility = View.VISIBLE
+            tvEmptyInventory.visibility = android.view.View.VISIBLE
             tvEmptyInventory.text = if (allFoods.isEmpty()) {
                 getString(R.string.inventory_empty_all)
             } else {
@@ -279,7 +331,7 @@ class InventoryActivity : AppCompatActivity() {
             return
         }
 
-        tvEmptyInventory.visibility = View.GONE
+        tvEmptyInventory.visibility = android.view.View.GONE
 
         foodList.forEach { food ->
             addFoodCard(food)
@@ -430,6 +482,7 @@ class InventoryActivity : AppCompatActivity() {
                     EditFoodActivity::class.java
                 )
                 intent.putExtra("food_id", food.id)
+                intent.putExtra("FOOD_ID", food.id)
                 intent.putExtra("food_name", food.name)
                 intent.putExtra("food_category", food.category)
                 intent.putExtra("food_quantity", food.quantity)
@@ -483,12 +536,8 @@ class InventoryActivity : AppCompatActivity() {
             .setPositiveButton(getString(R.string.inventory_btn_delete)) { _, _ ->
                 lifecycleScope.launch {
                     try {
-                        val database = withContext(Dispatchers.IO) {
-                            FoodDatabase.getDatabase(applicationContext)
-                        }
-
                         withContext(Dispatchers.IO) {
-                            database.foodDao().deleteFood(food)
+                            foodRepository.deleteFood(food)
                         }
 
                         Toast.makeText(
@@ -517,8 +566,6 @@ class InventoryActivity : AppCompatActivity() {
         dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE)
             ?.setTextColor(Color.parseColor("#3F7D44"))
     }
-
-
 
     private fun getFoodEmoji(name: String, category: String): String {
         val foodName = name.trim().lowercase(Locale.ROOT)
@@ -600,7 +647,7 @@ class InventoryActivity : AppCompatActivity() {
 
             val difference = expiryCalendar.timeInMillis - today.timeInMillis
             (difference / (24 * 60 * 60 * 1000L)).toInt()
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             null
         }
     }

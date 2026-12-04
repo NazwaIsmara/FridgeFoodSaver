@@ -8,12 +8,14 @@ import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import com.example.fridgefoodsaver.data.SessionOwnerManager
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthException
 
 class LoginActivity : AppCompatActivity() {
 
     private lateinit var auth: FirebaseAuth
+    private lateinit var sessionOwnerManager: SessionOwnerManager
 
     private lateinit var etEmail: EditText
     private lateinit var etPassword: EditText
@@ -25,6 +27,7 @@ class LoginActivity : AppCompatActivity() {
         setContentView(R.layout.activity_login)
 
         auth = FirebaseAuth.getInstance()
+        sessionOwnerManager = SessionOwnerManager(this)
 
         etEmail = findViewById(R.id.etLoginEmail)
         etPassword = findViewById(R.id.etLoginPassword)
@@ -45,14 +48,17 @@ class LoginActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
 
-        // Periksa apakah pengguna masih memiliki sesi login
-        if (::auth.isInitialized && auth.currentUser != null) {
+        val currentUser = if (::auth.isInitialized) auth.currentUser else null
+        if (currentUser != null) {
+            val ownerKey = currentUser.uid.ifBlank { currentUser.email.orEmpty() }
+            if (ownerKey.isNotBlank()) {
+                sessionOwnerManager.setCurrentOwnerKey(ownerKey)
+            }
             openDashboard()
         }
     }
 
     private fun loginUser() {
-
         val email = etEmail.text.toString().trim()
         val password = etPassword.text.toString()
 
@@ -78,10 +84,12 @@ class LoginActivity : AppCompatActivity() {
 
         auth.signInWithEmailAndPassword(email, password)
             .addOnCompleteListener(this) { task ->
-
                 setLoading(false)
 
                 if (task.isSuccessful) {
+                    val user = auth.currentUser
+                    val ownerKey = user?.uid?.ifBlank { user.email.orEmpty() } ?: email
+                    sessionOwnerManager.setCurrentOwnerKey(ownerKey)
 
                     Toast.makeText(
                         this,
@@ -90,9 +98,7 @@ class LoginActivity : AppCompatActivity() {
                     ).show()
 
                     openDashboard()
-
                 } else {
-
                     Toast.makeText(
                         this,
                         getFirebaseErrorMessage(task.exception),
@@ -103,7 +109,6 @@ class LoginActivity : AppCompatActivity() {
     }
 
     private fun setLoading(isLoading: Boolean) {
-
         btnLogin.isEnabled = !isLoading
         tvGoToRegister.isEnabled = !isLoading
 
@@ -115,9 +120,7 @@ class LoginActivity : AppCompatActivity() {
     }
 
     private fun openDashboard() {
-
         val intent = Intent(this, DashboardActivity::class.java)
-
         intent.flags =
             Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_CLEAR_TASK
@@ -127,11 +130,9 @@ class LoginActivity : AppCompatActivity() {
     }
 
     private fun getFirebaseErrorMessage(exception: Exception?): String {
-
         val code = (exception as? FirebaseAuthException)?.errorCode
 
         return when (code) {
-
             "ERROR_INVALID_EMAIL" ->
                 "Format email tidak valid."
 
