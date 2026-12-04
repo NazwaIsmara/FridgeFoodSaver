@@ -1,37 +1,109 @@
 package com.example.fridgefoodsaver
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.view.View
+import android.view.ViewGroup
 import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import com.example.fridgefoodsaver.data.SessionOwnerManager
 import com.example.fridgefoodsaver.notification.NotificationScheduler
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.firebase.auth.FirebaseAuth
+import java.io.File
+import java.io.FileOutputStream
 
 class ProfileActivity : AppCompatActivity() {
 
     private lateinit var auth: FirebaseAuth
+    private lateinit var sessionOwnerManager: SessionOwnerManager
     private lateinit var switchReminder: Switch
     private lateinit var tvReminderStatus: TextView
+    private lateinit var ivProfileAvatar: MaterialCardView
+    private var ivProfilePhoto: ImageView? = null
+    private var pendingCameraUri: Uri? = null
 
     private val preferences by lazy {
         getSharedPreferences("fridge_settings", MODE_PRIVATE)
     }
+
+    private val photoPrefs by lazy {
+        getSharedPreferences("fridge_profile_photos", MODE_PRIVATE)
+    }
+
+    private val galleryLauncher =
+        registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+            if (uri != null) {
+                saveAndDisplayProfileUri(uri)
+            }
+        }
+
+    private val cameraLauncher =
+        registerForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+            val capturedUri = pendingCameraUri
+            if (success && capturedUri != null) {
+                saveAndDisplayProfileUri(capturedUri)
+            }
+        }
+
+    private val cameraPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
+            if (isGranted) {
+                launchCameraInternal()
+            } else {
+                Toast.makeText(
+                    this,
+                    "Izin kamera diperlukan untuk mengambil foto profil.",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_profile)
 
         auth = FirebaseAuth.getInstance()
+        sessionOwnerManager = SessionOwnerManager(this)
 
-        val ivProfileAvatar = findViewById<MaterialCardView>(R.id.ivProfileAvatar)
+        ivProfileAvatar = findViewById(R.id.ivProfileAvatar)
+        ivProfilePhoto = findViewById(R.id.ivProfilePhoto)
+        if (ivProfilePhoto == null) {
+            ivProfilePhoto = ivProfileAvatar.findViewWithTag("profile_photo_view")
+        }
+        if (ivProfilePhoto == null) {
+            val container = findViewById<FrameLayout>(R.id.avatarSilhouetteContainer)
+            ivProfilePhoto = ImageView(this).apply {
+                tag = "profile_photo_view"
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+                scaleType = ImageView.ScaleType.CENTER_CROP
+            }
+            if (container != null) {
+                container.addView(ivProfilePhoto)
+            } else {
+                ivProfileAvatar.addView(ivProfilePhoto)
+            }
+        }
+
         val tvProfileName = findViewById<TextView>(R.id.tvProfileName)
         val tvProfileEmail = findViewById<TextView>(R.id.tvProfileEmail)
         val tvAccountName = findViewById<TextView>(R.id.tvAccountName)
@@ -60,6 +132,12 @@ class ProfileActivity : AppCompatActivity() {
         tvProfileEmail.text = email
         tvAccountName.text = name
         tvAccountEmail.text = email
+
+        loadSavedProfilePhoto()
+
+        ivProfileAvatar.setOnClickListener {
+            showPhotoSourceDialog()
+        }
 
         switchReminder.isChecked = preferences.getBoolean(
             "reminder_enabled",
@@ -96,6 +174,94 @@ class ProfileActivity : AppCompatActivity() {
 
         btnLogout.setOnClickListener {
             showLogoutDialog()
+        }
+    }
+
+    private fun getPhotoStorageKey(): String {
+        val activeKey = sessionOwnerManager.getCurrentOwnerKey()
+        if (activeKey.isNotBlank()) return "photo_$activeKey"
+        val user = auth.currentUser
+        val fallback = user?.uid?.ifBlank { user.email.orEmpty() }.orEmpty()
+        return if (fallback.isNotBlank()) "photo_$fallback" else "photo_default"
+    }
+
+    private fun showPhotoSourceDialog() {
+        val options = arrayOf("Pilih dari Galeri", "Ambil Foto Kamera")
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Ubah Foto Profil")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> galleryLauncher.launch("image/*")
+                    1 -> checkCameraPermissionAndOpen()
+                }
+            }
+            .show()
+    }
+
+    private fun checkCameraPermissionAndOpen() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val permission = Manifest.permission.CAMERA
+            val granted = ContextCompat.checkSelfPermission(this, permission) ==
+                    PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                cameraPermissionLauncher.launch(permission)
+                return
+            }
+        }
+        launchCameraInternal()
+    }
+
+    private fun launchCameraInternal() {
+        val photosDir = File(cacheDir, "profile_images").apply { mkdirs() }
+        val tempFile = File(photosDir, "temp_${System.currentTimeMillis()}.jpg")
+        val uri = FileProvider.getUriForFile(
+            this,
+            "${applicationContext.packageName}.fileprovider",
+            tempFile
+        )
+        pendingCameraUri = uri
+        cameraLauncher.launch(uri)
+    }
+
+    private fun saveAndDisplayProfileUri(sourceUri: Uri) {
+        try {
+            val savedDir = File(filesDir, "profile_avatars").apply { mkdirs() }
+            val safeName = getPhotoStorageKey().replace(Regex("[^a-zA-Z0-9._-]"), "_")
+            val destFile = File(savedDir, "$safeName.jpg")
+
+            contentResolver.openInputStream(sourceUri)?.use { input ->
+                FileOutputStream(destFile).use { output ->
+                    input.copyTo(output)
+                }
+            }
+
+            photoPrefs.edit().putString(getPhotoStorageKey(), destFile.absolutePath).apply()
+            ivProfilePhoto?.apply {
+                visibility = View.VISIBLE
+                setImageURI(null)
+                setImageURI(Uri.fromFile(destFile))
+            }
+            Toast.makeText(this, "Foto profil diperbarui", Toast.LENGTH_SHORT).show()
+        } catch (_: Exception) {
+            Toast.makeText(this, "Gagal menyimpan foto profil", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun loadSavedProfilePhoto() {
+        val savedPath = photoPrefs.getString(getPhotoStorageKey(), null)
+        if (!savedPath.isNullOrBlank()) {
+            val file = File(savedPath)
+            if (file.exists()) {
+                ivProfilePhoto?.apply {
+                    visibility = View.VISIBLE
+                    setImageURI(Uri.fromFile(file))
+                }
+                return
+            }
+        }
+        ivProfilePhoto?.apply {
+            setImageDrawable(null)
+            visibility = View.GONE
         }
     }
 
@@ -156,6 +322,7 @@ class ProfileActivity : AppCompatActivity() {
                 d.dismiss()
             }
             .setPositiveButton("Keluar") { _, _ ->
+                sessionOwnerManager.clearSession()
                 auth.signOut()
 
                 val intent = Intent(

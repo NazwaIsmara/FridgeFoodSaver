@@ -24,10 +24,14 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.example.fridgefoodsaver.data.FoodDatabase
 import com.example.fridgefoodsaver.data.FoodItem
+import com.example.fridgefoodsaver.data.FoodRepository
+import com.example.fridgefoodsaver.data.SessionOwnerManager
 import com.example.fridgefoodsaver.notification.ExpiryNotificationHelper
 import com.example.fridgefoodsaver.notification.NotificationScheduler
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.card.MaterialCardView
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -48,9 +52,16 @@ class DashboardActivity : AppCompatActivity() {
     private lateinit var btnDashboardNotification: MaterialCardView
 
     private var allFoodCache: List<FoodItem> = emptyList()
+    private var observeJob: Job? = null
+    private var lastObservedOwnerKey: String? = null
 
-    private val foodDao by lazy {
-        FoodDatabase.getDatabase(applicationContext).foodDao()
+    private val sessionOwnerManager by lazy {
+        SessionOwnerManager(applicationContext)
+    }
+
+    private val foodRepository by lazy {
+        val dao = FoodDatabase.getDatabase(applicationContext).foodDao()
+        FoodRepository(dao, sessionOwnerManager)
     }
 
     private val notificationPermissionLauncher =
@@ -72,12 +83,13 @@ class DashboardActivity : AppCompatActivity() {
         setupRecentActions()
         setupBottomNavigation()
         requestNotificationPermission()
-        observeFoodDatabase()
+        startObservingFoodForCurrentOwner(forceRestart = true)
     }
 
     override fun onResume() {
         super.onResume()
         bottomNavigation.selectedItemId = R.id.nav_home
+        startObservingFoodForCurrentOwner(forceRestart = false)
     }
 
     private fun bindViews() {
@@ -208,10 +220,30 @@ class DashboardActivity : AppCompatActivity() {
         }
     }
 
-    private fun observeFoodDatabase() {
-        lifecycleScope.launch {
+    private fun startObservingFoodForCurrentOwner(forceRestart: Boolean) {
+        val activeOwnerKey = sessionOwnerManager.getCurrentOwnerKey()
+        if (!forceRestart && activeOwnerKey == lastObservedOwnerKey && observeJob?.isActive == true) {
+            return
+        }
+
+        lastObservedOwnerKey = activeOwnerKey
+        observeJob?.cancel()
+
+        if (activeOwnerKey.isBlank()) {
+            allFoodCache = emptyList()
+            updateDashboard(emptyList())
+            return
+        }
+
+        observeJob = lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                foodDao.getAllFood().collect { foodList ->
+                val flow = if (sessionOwnerManager.getCurrentOwnerKey().isNotBlank()) {
+                    foodRepository.observeFoodForCurrentUser()
+                } else {
+                    flowOf(emptyList())
+                }
+
+                flow.collect { foodList ->
                     allFoodCache = foodList
                     updateDashboard(foodList)
                 }

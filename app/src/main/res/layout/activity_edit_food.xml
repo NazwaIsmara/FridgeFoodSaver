@@ -5,7 +5,6 @@
     android:layout_height="match_parent"
     android:background="#EEF5EE">
 
-
     <LinearLayout
         android:id="@+id/topGreenHeader"
         android:layout_width="0dp"
@@ -13,7 +12,7 @@
         android:background="#4A834E"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="18dp"
+        android:paddingStart="12dp"
         android:paddingTop="44dp"
         android:paddingEnd="18dp"
         android:paddingBottom="16dp"
@@ -21,20 +20,21 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent">
 
-        <TextView
+        <ImageButton
             android:id="@+id/tvBack"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:padding="4dp"
-            android:text="←"
-            android:textColor="#FFFFFF"
-            android:textSize="22sp"
-            android:textStyle="bold" />
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Kembali"
+            android:padding="12dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_arrow_back"
+            app:tint="#FFFFFF" />
 
         <TextView
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="14dp"
+            android:layout_marginStart="8dp"
             android:layout_weight="1"
             android:text="Edit Bahan Makanan"
             android:textColor="#FFFFFF"
@@ -61,7 +61,6 @@
             android:paddingTop="14dp"
             android:paddingEnd="18dp"
             android:paddingBottom="18dp">
-
 
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
@@ -138,7 +137,7 @@
                             android:layout_height="match_parent"
                             android:layout_weight="1"
                             android:background="@drawable/bg_input"
-                            android:hint="Contoh: 2"
+                            android:hint="Contoh: 5"
                             android:inputType="numberDecimal"
                             android:paddingHorizontal="14dp"
                             android:singleLine="true"
@@ -175,7 +174,7 @@
                         android:drawableEnd="@android:drawable/ic_menu_my_calendar"
                         android:drawablePadding="10dp"
                         android:focusable="false"
-                        android:hint="dd/MM/yyyy"
+                        android:hint="Pilih tanggal kedaluwarsa"
                         android:paddingHorizontal="14dp"
                         android:singleLine="true"
                         android:textColor="#263D32"
@@ -186,7 +185,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="14dp"
-                        android:text="Catatan"
+                        android:text="Catatan (Opsional)"
                         android:textColor="#263D32"
                         android:textSize="13sp"
                         android:textStyle="bold" />
@@ -194,11 +193,11 @@
                     <EditText
                         android:id="@+id/etEditNotes"
                         android:layout_width="match_parent"
-                        android:layout_height="96dp"
+                        android:layout_height="88dp"
                         android:layout_marginTop="6dp"
                         android:background="@drawable/bg_input"
                         android:gravity="top"
-                        android:hint="Tambahkan catatan (opsional)"
+                        android:hint="Tambahkan catatan penyimpanan..."
                         android:inputType="textCapSentences|textMultiLine"
                         android:padding="14dp"
                         android:textColor="#263D32"
@@ -212,7 +211,6 @@
         </LinearLayout>
 
     </ScrollView>
-
 
     <LinearLayout
         android:id="@+id/bottomUpdateContainer"

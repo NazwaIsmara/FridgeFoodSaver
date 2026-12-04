@@ -28,22 +28,21 @@
 
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/btnBackCard"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
                 app:cardBackgroundColor="#55915A"
-                app:cardCornerRadius="20dp"
+                app:cardCornerRadius="22dp"
                 app:cardElevation="0dp">
 
-                <TextView
+                <ImageView
                     android:id="@+id/tvBack"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:contentDescription="@string/detail_back_text"
-                    android:gravity="center"
-                    android:text="←"
-                    android:textColor="#FFFFFF"
-                    android:textSize="20sp"
-                    android:textStyle="bold" />
+                    android:padding="10dp"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_arrow_back"
+                    app:tint="#FFFFFF" />
 
             </com.google.android.material.card.MaterialCardView>
 

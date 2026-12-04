@@ -2,16 +2,19 @@ package com.example.fridgefoodsaver
 
 import android.app.DatePickerDialog
 import android.os.Bundle
+import android.view.View
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.Spinner
-import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.example.fridgefoodsaver.data.FoodDatabase
 import com.example.fridgefoodsaver.data.FoodItem
+import com.example.fridgefoodsaver.data.FoodRepository
+import com.example.fridgefoodsaver.data.SessionOwnerManager
+import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -29,6 +32,15 @@ class AddFoodActivity : AppCompatActivity() {
     private lateinit var etNotes: EditText
     private lateinit var btnSaveFood: Button
 
+    private val sessionOwnerManager by lazy {
+        SessionOwnerManager(applicationContext)
+    }
+
+    private val foodRepository by lazy {
+        val dao = FoodDatabase.getDatabase(applicationContext).foodDao()
+        FoodRepository(dao, sessionOwnerManager)
+    }
+
     private val dateFormat = SimpleDateFormat(
         "dd/MM/yyyy",
         Locale.getDefault()
@@ -38,7 +50,10 @@ class AddFoodActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_add_food)
 
-        val tvBack = findViewById<TextView>(R.id.tvBack)
+        ensureActiveOwnerKey()
+
+        val tvBack = findViewById<View?>(R.id.tvBack)
+        val btnBackCard = findViewById<View?>(R.id.btnBackCard)
 
         etFoodName = findViewById(R.id.etFoodName)
         spCategory = findViewById(R.id.spCategory)
@@ -48,9 +63,8 @@ class AddFoodActivity : AppCompatActivity() {
         etNotes = findViewById(R.id.etNotes)
         btnSaveFood = findViewById(R.id.btnSaveFood)
 
-        tvBack.setOnClickListener {
-            finish()
-        }
+        tvBack?.setOnClickListener { finish() }
+        btnBackCard?.setOnClickListener { finish() }
 
         val categories = listOf(
             "Sayuran",
@@ -107,6 +121,16 @@ class AddFoodActivity : AppCompatActivity() {
         }
     }
 
+    private fun ensureActiveOwnerKey() {
+        if (sessionOwnerManager.getCurrentOwnerKey().isBlank()) {
+            val user = FirebaseAuth.getInstance().currentUser
+            val fallback = user?.uid?.ifBlank { user.email.orEmpty() }.orEmpty()
+            if (fallback.isNotBlank()) {
+                sessionOwnerManager.setCurrentOwnerKey(fallback)
+            }
+        }
+    }
+
     private fun showDatePicker() {
         val calendar = Calendar.getInstance()
 
@@ -127,9 +151,9 @@ class AddFoodActivity : AppCompatActivity() {
 
     private fun saveFood() {
         val name = etFoodName.text.toString().trim()
-        val category = spCategory.selectedItem.toString()
+        val category = spCategory.selectedItem?.toString().orEmpty()
         val quantityValue = etQuantity.text.toString().trim()
-        val unit = spUnit.selectedItem.toString()
+        val unit = spUnit.selectedItem?.toString().orEmpty()
         val expiryDate = etExpiryDate.text.toString().trim()
         val notes = etNotes.text.toString().trim()
 
@@ -154,10 +178,22 @@ class AddFoodActivity : AppCompatActivity() {
             return
         }
 
+        ensureActiveOwnerKey()
+        val ownerKey = sessionOwnerManager.getCurrentOwnerKey()
+        if (ownerKey.isBlank()) {
+            Toast.makeText(
+                this,
+                "Sesi akun tidak ditemukan. Silakan login ulang.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+
         val food = FoodItem(
+            ownerKey = ownerKey,
             name = name,
             category = category,
-            quantity = "$quantityValue $unit",
+            quantity = "$quantityValue $unit".trim(),
             expiryDate = expiryDate,
             notes = notes
         )
@@ -168,8 +204,13 @@ class AddFoodActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    val database = FoodDatabase.getDatabase(applicationContext)
-                    database.foodDao().insertFood(food)
+                    foodRepository.addFood(
+                        name = food.name,
+                        category = food.category,
+                        quantity = food.quantity,
+                        expiryDate = food.expiryDate,
+                        notes = food.notes
+                    )
                 }
 
                 Toast.makeText(
