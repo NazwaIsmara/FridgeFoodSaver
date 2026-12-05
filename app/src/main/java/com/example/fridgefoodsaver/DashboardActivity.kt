@@ -108,7 +108,8 @@ class DashboardActivity : AppCompatActivity() {
 
     private fun setupTopActions() {
         btnDashboardNotification.setOnClickListener {
-            openPage(NotificationActivity::class.java)
+            startActivity(Intent(this, NotificationActivity::class.java))
+            finish()
         }
     }
 
@@ -141,7 +142,8 @@ class DashboardActivity : AppCompatActivity() {
 
     private fun setupRecentActions() {
         tvSeeAllRecent.setOnClickListener {
-            openPage(InventoryActivity::class.java)
+            startActivity(Intent(this, InventoryActivity::class.java))
+            finish()
         }
     }
 
@@ -152,30 +154,26 @@ class DashboardActivity : AppCompatActivity() {
             when (item.itemId) {
                 R.id.nav_home -> true
                 R.id.nav_inventory -> {
-                    openPage(InventoryActivity::class.java)
+                    startActivity(Intent(this, InventoryActivity::class.java))
+                    finish()
                     true
                 }
                 R.id.nav_add -> {
-                    openPage(AddFoodActivity::class.java)
+                    startActivity(Intent(this, AddFoodActivity::class.java))
                     true
                 }
                 R.id.nav_notification -> {
-                    openPage(NotificationActivity::class.java)
+                    startActivity(Intent(this, NotificationActivity::class.java))
+                    finish()
                     true
                 }
                 R.id.nav_profile -> {
-                    openPage(ProfileActivity::class.java)
+                    startActivity(Intent(this, ProfileActivity::class.java))
+                    finish()
                     true
                 }
                 else -> false
             }
-        }
-    }
-
-    private fun openPage(destination: Class<*>) {
-        startActivity(Intent(this, destination))
-        if (destination != AddFoodActivity::class.java) {
-            finish()
         }
     }
 

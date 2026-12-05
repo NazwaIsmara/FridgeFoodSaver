@@ -57,6 +57,7 @@ class ProfileActivity : AppCompatActivity() {
     private val cameraLauncher =
         registerForActivityResult(ActivityResultContracts.TakePicture()) { success ->
             val capturedUri = pendingCameraUri
+            pendingCameraUri = null
             if (success && capturedUri != null) {
                 saveAndDisplayProfileUri(capturedUri)
             }
@@ -186,16 +187,51 @@ class ProfileActivity : AppCompatActivity() {
     }
 
     private fun showPhotoSourceDialog() {
-        val options = arrayOf("Pilih dari Galeri", "Ambil Foto Kamera")
+        val hasPhoto = !photoPrefs.getString(getPhotoStorageKey(), null).isNullOrBlank()
+        val options = if (hasPhoto) {
+            arrayOf("Pilih dari Galeri", "Ambil Foto Kamera", "Hapus Foto Profil")
+        } else {
+            arrayOf("Pilih dari Galeri", "Ambil Foto Kamera")
+        }
+
         MaterialAlertDialogBuilder(this)
             .setTitle("Ubah Foto Profil")
             .setItems(options) { _, which ->
-                when (which) {
-                    0 -> galleryLauncher.launch("image/*")
-                    1 -> checkCameraPermissionAndOpen()
+                when (options[which]) {
+                    "Pilih dari Galeri" -> galleryLauncher.launch("image/*")
+                    "Ambil Foto Kamera" -> checkCameraPermissionAndOpen()
+                    "Hapus Foto Profil" -> deleteProfilePhoto()
                 }
             }
             .show()
+    }
+
+    private fun deleteProfilePhoto() {
+        val key = getPhotoStorageKey()
+        val savedPath = photoPrefs.getString(key, null)
+
+        photoPrefs.edit().remove(key).apply()
+
+        if (!savedPath.isNullOrBlank()) {
+            val file = File(savedPath)
+            if (file.exists()) {
+                file.delete()
+            }
+        }
+
+        val safeName = key.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        val defaultFile = File(File(filesDir, "profile_avatars"), "$safeName.jpg")
+        if (defaultFile.exists()) {
+            defaultFile.delete()
+        }
+
+        ivProfilePhoto?.apply {
+            setImageDrawable(null)
+            visibility = View.GONE
+        }
+        pendingCameraUri = null
+
+        Toast.makeText(this, "Foto profil dihapus", Toast.LENGTH_SHORT).show()
     }
 
     private fun checkCameraPermissionAndOpen() {
